@@ -1,0 +1,67 @@
+# Extensão do Compose oficial, carregada por scripts/compose.sh.
+services:
+  api-gw:
+    ports: !override []
+  supavisor:
+    ports: !override []
+  auth:
+    environment:
+      GOTRUE_SMTP_HOST: ${SMTP_HOST:?Configure SMTP_HOST}
+      GOTRUE_SMTP_USER: ${SMTP_USER:?Configure SMTP_USER}
+      GOTRUE_SMTP_PASS: ${SMTP_PASS:?Configure SMTP_PASS}
+      GOTRUE_SMTP_ADMIN_EMAIL: ${SMTP_ADMIN_EMAIL:?Configure SMTP_ADMIN_EMAIL}
+  migrate:
+    image: supabase/postgres:17.6.1.136
+    entrypoint: ["/bin/sh", "/migrations/run.sh"]
+    restart: "no"
+    depends_on:
+      auth:
+        condition: service_healthy
+      storage:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGDATABASE: postgres
+      PGUSER: supabase_admin
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - ${HITORI_ROOT}/supabase/migrations:/migrations:ro
+  web:
+    image: hitori-web:${WEB_TAG:-local}
+    build:
+      context: ${HITORI_ROOT}/apps/web
+    restart: unless-stopped
+    environment:
+      SITE_URL: ${SITE_URL:?}
+      SUPABASE_INTERNAL_URL: http://api-gw:8000
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:?}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      api-gw:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 4
+      start_period: 10s
+  proxy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      SITE_HOST: ${SITE_HOST:?}
+      API_HOST: ${API_HOST:?}
+    volumes:
+      - ${HITORI_ROOT}/infra/caddy:/etc/caddy:ro
+      - caddy-data:/data
+      - caddy-config:/config
+volumes:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,17 @@
+ana-silva.hitori.agency {
+    @homepage {
+        path /
+        method GET HEAD
+    }
+    handle @homepage {
+        rewrite * /ana-silva
+        reverse_proxy web:3000
+    }
+    @assets path /_next/static/* /brand/*
+    handle @assets {
+        reverse_proxy web:3000
+    }
+    handle {
+        respond 404
+    }
+}

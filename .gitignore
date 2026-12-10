@@ -1,0 +1,7 @@
+.env
+.runtime/
+node_modules/
+.next/
+*.tsbuildinfo
+*.pem
+backups/
