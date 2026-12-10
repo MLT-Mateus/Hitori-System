@@ -47,7 +47,7 @@ services:
     entrypoint:
       - "sh"
       - "-ec"
-      - "until psql -Atc \"select to_regclass('auth.users') is not null\" | grep -qx t; do sleep 2; done; if ! psql -Atc \"select to_regclass('public.portfolios') is not null\" | grep -qx t; then psql -1 -v ON_ERROR_STOP=1 -f /schema.sql; fi"
+      - "psql -v ON_ERROR_STOP=1 -c \"ALTER FUNCTION auth.uid() OWNER TO supabase_auth_admin\"; until psql -Atc \"select to_regclass('auth.users') is not null\" | grep -qx t; do sleep 2; done; if ! psql -Atc \"select to_regclass('public.portfolios') is not null\" | grep -qx t; then psql -1 -v ON_ERROR_STOP=1 -f /schema.sql; fi"
     depends_on:
       - "auth"
   rest:
