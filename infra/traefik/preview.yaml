@@ -1,0 +1,117 @@
+services:
+  db:
+    image: "postgres:17-alpine"
+    environment:
+      POSTGRES_PASSWORD: "${DB}"
+    configs:
+      - {"source":"init","target":"/docker-entrypoint-initdb.d/01.sql"}
+    volumes:
+      - "db:/var/lib/postgresql/data"
+    healthcheck:
+      test:
+        - "CMD"
+        - "pg_isready"
+        - "-U"
+        - "postgres"
+      interval: "5s"
+      retries: 20
+    mem_limit: "300m"
+    restart: "unless-stopped"
+  auth:
+    image: "supabase/gotrue:v2.199.0"
+    environment:
+      GOTRUE_API_HOST: "0.0.0.0"
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: "https://hitori.187-77-229-27.sslip.io"
+      GOTRUE_SITE_URL: "https://hitori.187-77-229-27.sslip.io"
+      GOTRUE_DB_DRIVER: "postgres"
+      GOTRUE_DB_DATABASE_URL: "postgres://supabase_auth_admin:${AUTH}@db/postgres"
+      GOTRUE_JWT_SECRET: "${JWT}"
+      GOTRUE_JWT_AUD: "authenticated"
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: "authenticated"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+    depends_on:
+      db:
+        condition: "service_healthy"
+    mem_limit: "128m"
+    restart: "unless-stopped"
+  migrate:
+    image: "postgres:17-alpine"
+    environment:
+      PGPASSWORD: "${DB}"
+      PGHOST: "db"
+      PGUSER: "postgres"
+    configs:
+      - {"source":"schema","target":"/schema.sql"}
+    entrypoint:
+      - "sh"
+      - "-ec"
+      - "until psql -Atc \"select to_regclass('auth.users') is not null\" | grep -qx t; do sleep 2; done; if ! psql -Atc \"select to_regclass('public.portfolios') is not null\" | grep -qx t; then psql -1 -v ON_ERROR_STOP=1 -f /schema.sql; fi"
+    depends_on:
+      - "auth"
+  rest:
+    image: "postgrest/postgrest:v14.18"
+    environment:
+      PGRST_DB_URI: "postgres://authenticator:${REST}@db/postgres"
+      PGRST_DB_ANON_ROLE: "anon"
+      PGRST_JWT_SECRET: "${JWT}"
+    depends_on:
+      migrate:
+        condition: "service_completed_successfully"
+    mem_limit: "100m"
+    restart: "unless-stopped"
+  gateway:
+    image: "nginx:stable-alpine"
+    configs:
+      - {"source":"nginx","target":"/etc/nginx/conf.d/default.conf"}
+    depends_on:
+      - "auth"
+      - "rest"
+    mem_limit: "64m"
+    restart: "unless-stopped"
+  web:
+    image: "node:24.22.3-bookworm"
+    working_dir: "/srv/hitori"
+    entrypoint:
+      - "bash"
+      - "-ec"
+      - "if [ ! -f /srv/hitori/.ready ]; then curl -fsSL --retry 3 https://codeload.github.com/MLT-Mateus/Hitori-System/tar.gz/5735f116e097753126345244f8f9b2fe15fdc860 | tar xz --strip-components=1; cd apps/web; sed -i \"s/const { error } = await client.auth.signUp/const { data, error } = await client.auth.signUp/;s|: '/login?estado=email'|: data.session ? '/painel' : '/login?estado=email'|\" app/actions.ts; npm ci --no-audit --no-fund; npm run build; cp -r public .next/standalone/; cp -r .next/static .next/standalone/.next/; touch /srv/hitori/.ready; fi; cd /srv/hitori/apps/web; exec node .next/standalone/server.js"
+    environment:
+      SITE_URL: "https://hitori.187-77-229-27.sslip.io"
+      SUPABASE_INTERNAL_URL: "http://gateway"
+      SUPABASE_PUBLISHABLE_KEY: "preview-public"
+      HOSTNAME: "0.0.0.0"
+      NEXT_TELEMETRY_DISABLED: "1"
+      NODE_OPTIONS: "--max-old-space-size=800"
+    cpus: 0.65
+    mem_limit: "1450m"
+    networks:
+      - "default"
+      - "edge"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=jobforged_jobforged_network"
+      - "traefik.http.routers.hitori-preview.rule=Host(`hitori.187-77-229-27.sslip.io`)"
+      - "traefik.http.routers.hitori-preview.entrypoints=websecure"
+      - "traefik.http.routers.hitori-preview.tls.certresolver=letsencrypt"
+      - "traefik.http.services.hitori-preview.loadbalancer.server.port=3000"
+    depends_on:
+      - "gateway"
+    volumes:
+      - "webbuild:/srv/hitori"
+    restart: "unless-stopped"
+configs:
+  init:
+    content: "CREATE ROLE anon NOLOGIN;\nCREATE ROLE authenticated NOLOGIN;\nCREATE ROLE authenticator LOGIN PASSWORD '${REST}';\nGRANT anon,authenticated TO authenticator;\nCREATE ROLE supabase_auth_admin LOGIN PASSWORD '${AUTH}';\nCREATE SCHEMA auth AUTHORIZATION supabase_auth_admin;\nALTER ROLE supabase_auth_admin SET search_path=auth,public;\nCREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS 'SELECT (nullif(current_setting(''request.jwt.claims'',true),'''')::jsonb->>''sub'')::uuid' ;\nGRANT USAGE ON SCHEMA auth TO anon,authenticated; GRANT EXECUTE ON FUNCTION auth.uid() TO anon,authenticated;"
+  schema:
+    content: "CREATE TABLE public.portfolios (\n  owner_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,\n  name text NOT NULL DEFAULT '' CHECK (length(name) <= 120),\n  draft_slug text NOT NULL DEFAULT '' CHECK (length(draft_slug) <= 63),\n  bio text NOT NULL DEFAULT '' CHECK (length(bio) <= 2000),\n  sections jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(sections) = 'array')\n);\nALTER TABLE public.portfolios ENABLE ROW LEVEL SECURITY;\nREVOKE ALL ON public.portfolios FROM PUBLIC, anon, authenticated;\nGRANT SELECT, INSERT, UPDATE ON public.portfolios TO authenticated;\nCREATE POLICY own_draft ON public.portfolios TO authenticated\n  USING ((SELECT auth.uid()) = owner_id) WITH CHECK ((SELECT auth.uid()) = owner_id);\n\n-- Snapshot independente. A leitura anônima expõe somente as colunas públicas.\nCREATE TABLE public.publications (\n  owner_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,\n  slug text UNIQUE NOT NULL CHECK (slug ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$$'\n    AND slug NOT IN ('painel','login','cadastro','auth','api','www','portfolio','portifolio',\n      'portfolio-api','design-system','healthz','recuperar-senha','redefinir-senha','mail','admin')),\n  name text NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 120),\n  bio text NOT NULL CHECK (length(bio) <= 2000)\n);\nALTER TABLE public.publications ENABLE ROW LEVEL SECURITY;\nREVOKE ALL ON public.publications FROM PUBLIC, anon, authenticated;\nGRANT SELECT (slug,name,bio) ON public.publications TO anon;\nGRANT SELECT, INSERT, UPDATE, DELETE ON public.publications TO authenticated;\nCREATE POLICY read_publication ON public.publications FOR SELECT TO anon USING (true);\nCREATE POLICY manage_publication ON public.publications TO authenticated\n  USING (owner_id = (SELECT auth.uid())) WITH CHECK (owner_id = (SELECT auth.uid()));\n\n"
+  nginx:
+    content: "map $$http_authorization $$jwt { default $$http_authorization; \"Bearer preview-public\" \"\"; } server { listen 80; location /auth/v1/ { proxy_pass http://auth:9999/; } location /rest/v1/ { proxy_set_header Authorization $$jwt; proxy_pass http://rest:3000/; } }"
+networks:
+  edge:
+    external: true
+    name: "jobforged_jobforged_network"
+volumes:
+  db: {}
+  webbuild: {}
