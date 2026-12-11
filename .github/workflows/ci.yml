@@ -2,7 +2,7 @@ name: Hitori checks
 on:
   pull_request:
   push:
-    branches: [main, product/full-system]
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -26,6 +26,7 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - run: npm run build
+      - run: node tests/smoke.mjs
   database:
     runs-on: ubuntu-latest
     services:
