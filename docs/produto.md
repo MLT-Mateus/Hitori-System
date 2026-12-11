@@ -54,3 +54,6 @@ WHERE hostname='ana-silva.hitori.agency';
 `npm test` executa casos de modelo, links, cores, referências e inspeção de imagens sem Supabase. `npm run typecheck` verifica TypeScript; `npm run build` compila o Next.js. O workflow `Hitori checks` executa essas verificações e aplica as migrações em PostgreSQL 17 com schemas simulados do Supabase, verificando RLS entre duas contas, revisão obsoleta, nome duplicado, escrita direta bloqueada, referência de imagem alheia, separação do rascunho e retirada do ar.
 
 O banco simulado não comprova integração HTTP com Supabase Auth e Storage. O aceite operacional ainda exige Supabase real, SMTP, DNS e servidor: cadastrar duas contas, confirmar e-mails, testar recuperação, enviar imagens e carrossel, acessar a prévia, publicar, trocar capa só no rascunho, verificar a capa antiga pública, publicar nova versão e retirar do ar. Testar teclado, 330 px, celular real, incorporação bloqueada e restauração de backup em ambiente separado. Registrar o que foi efetivamente executado; não confundir build aprovado com implantação funcional.
+
+O arquivo legado infra/traefik/preview.yaml descreve uma demonstração anterior, sem Storage e sem confirmação de e-mail. Ele não é um caminho de instalação desta versão completa. Utilize o Compose oficial e os guias de instalação.
+
