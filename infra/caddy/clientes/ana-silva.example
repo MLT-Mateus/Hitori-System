@@ -4,10 +4,9 @@ ana-silva.hitori.agency {
         method GET HEAD
     }
     handle @homepage {
-        rewrite * /ana-silva
         reverse_proxy web:3000
     }
-    @assets path /_next/static/* /brand/*
+    @assets path /_next/static/* /brand/* /api/media/*
     handle @assets {
         reverse_proxy web:3000
     }
@@ -15,3 +14,4 @@ ana-silva.hitori.agency {
         respond 404
     }
 }
+

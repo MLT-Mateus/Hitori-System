@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
+import 'server-only';
 
 function config() {
   const url = process.env.SUPABASE_INTERNAL_URL;
@@ -13,6 +14,8 @@ export function publicClient() {
   const { url, key } = config();
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
+
+export function adminClient(){const {url}=config();const key=process.env.SUPABASE_SERVICE_ROLE_KEY;if(!key)throw Error('Configure SUPABASE_SERVICE_ROLE_KEY no servidor.');return createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}})}
 
 export async function sessionClient() {
   const { url, key } = config();
@@ -28,3 +31,4 @@ export async function sessionClient() {
     }
   });
 }
+

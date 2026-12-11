@@ -1,0 +1,1 @@
+export default function NotFound(){return <main className="error-page"><span className="eyebrow">HITORI</span><h1>Este espaço ainda não está aqui.</h1><p>O endereço pode estar incorreto ou o portfólio foi retirado do ar.</p><a href="/">Voltar ao início</a></main>}

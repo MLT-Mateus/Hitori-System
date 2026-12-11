@@ -1,46 +1,17 @@
 'use server';
-import { redirect } from 'next/navigation';
-import { sessionClient } from './lib/supabase';
-
-function field(form: FormData, key: string) { return String(form.get(key) ?? '').trim(); }
-
-export async function login(form: FormData) {
-  const client = await sessionClient();
-  const { error } = await client.auth.signInWithPassword({email: field(form,'email'), password: String(form.get('password') ?? '')});
-  redirect(error ? '/login?estado=erro' : '/painel');
-}
-
-export async function signup(form: FormData) {
-  const client = await sessionClient();
-  const { error } = await client.auth.signUp({email: field(form,'email'), password: String(form.get('password') ?? ''),
-    options: { emailRedirectTo: process.env.SITE_URL + '/auth/callback' }});
-  redirect(error ? '/cadastro?estado=erro' : '/login?estado=email');
-}
-
-export async function logout() {
-  const client = await sessionClient();
-  await client.auth.signOut({scope: 'local'});
-  redirect('/login');
-}
-
-export async function saveProfile(form: FormData) {
-  const client = await sessionClient();
-  const {data:{user}} = await client.auth.getUser();
-  if (!user) redirect('/login');
-  const name = field(form,'name');
-  const bio = field(form,'bio');
-  const action = field(form, 'action');
-  if (action === 'unpublish') {
-    const {error} = await client.from('publications').delete().eq('owner_id',user.id);
-    redirect(error ? '/painel?estado=erro' : '/painel?estado=retirado');
-  }
-  if (!name || name.length > 120 || bio.length > 2000) redirect('/painel?estado=erro');
-  const slug = field(form,'slug').toLowerCase();
-  const {error} = await client.from('portfolios').upsert({owner_id:user.id,name,bio,draft_slug:slug});
-  if (error) redirect('/painel?estado=erro');
-  if (action === 'publish') {
-    const {error:pubError} = await client.from('publications').upsert({owner_id:user.id,slug,name,bio});
-    redirect(pubError ? '/painel?estado=endereco' : '/painel?estado=publicado');
-  }
-  redirect('/painel?estado=salvo');
-}
+import {redirect} from 'next/navigation';
+import {revalidatePath} from 'next/cache';
+import {sessionClient} from './lib/supabase';
+import {requireUser} from './lib/data';
+import {validateDocument} from './lib/document';
+export type ActionResult={ok:boolean;message:string;revision?:number;version?:number};
+const value=(f:FormData,k:string)=>String(f.get(k)||'').trim();
+export async function authenticate(_:ActionResult,form:FormData):Promise<ActionResult>{const client=await sessionClient();const mode=value(form,'mode'),email=value(form,'email'),password=String(form.get('password')||'');if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return {ok:false,message:'Informe um e-mail válido.'};
+ if(mode==='recover'){await client.auth.resetPasswordForEmail(email,{redirectTo:process.env.SITE_URL+'/auth/callback?next=/redefinir-senha'});return {ok:true,message:'Se houver uma conta para este e-mail, você receberá um link de recuperação. Confira também o spam.'}}
+ if(mode==='signup'){if(password.length<10)return {ok:false,message:'Use pelo menos 10 caracteres na senha.'};const {error}=await client.auth.signUp({email,password,options:{emailRedirectTo:process.env.SITE_URL+'/auth/callback'}});return error?{ok:false,message:'Não foi possível cadastrar. Confira os dados ou tente novamente mais tarde.'}:{ok:true,message:'Confira seu e-mail para confirmar a conta. Abra o link neste mesmo navegador.'}}
+ const {error}=await client.auth.signInWithPassword({email,password});if(error)return {ok:false,message:'Não foi possível entrar. Confira e-mail, senha e confirmação da conta.'};redirect('/painel');}
+export async function logout(){await (await sessionClient()).auth.signOut({scope:'local'});redirect('/login')}
+export async function changePassword(_:ActionResult,form:FormData):Promise<ActionResult>{const {client}=await requireUser();const password=String(form.get('password')||'');if(password.length<10||password!==String(form.get('confirm')||''))return {ok:false,message:'Use pelo menos 10 caracteres e confirme a mesma senha.'};const {error}=await client.auth.updateUser({password});if(error)return {ok:false,message:'Não foi possível alterar a senha. Solicite um novo link de recuperação.'};return {ok:true,message:'Senha atualizada. Você já pode continuar no editor.'}}
+export async function saveDocument(document:unknown,slug:string,revision:number):Promise<ActionResult>{const {client}=await requireUser();try{const doc=validateDocument(document);if(typeof slug!=='string'||slug.length>50||!Number.isSafeInteger(revision)||revision<0)return {ok:false,message:'Dados de edição inválidos.'};const {data,error}=await client.rpc('save_portfolio',{p_document:doc,p_slug:slug,p_revision:revision});if(error)return {ok:false,message:error.message.includes('revision_conflict')?'Outra aba atualizou este portfólio. Exporte suas alterações e recarregue a página.':'Falha ao salvar. Confira os campos e tente novamente.'};revalidatePath('/painel');return {ok:true,message:'Rascunho salvo.',revision:Number(data)}}catch(e){return {ok:false,message:e instanceof Error?e.message:'Documento inválido.'}}}
+export async function publishDocument(revision:number):Promise<ActionResult>{const {client}=await requireUser();if(!Number.isSafeInteger(revision))return {ok:false,message:'Revisão inválida.'};const {data,error}=await client.rpc('publish_portfolio',{p_revision:revision});if(error){const message=error.message.includes('slug_unavailable')?'Esse nome de página está reservado ou ocupado.':error.message.includes('revision_conflict')?'Salve novamente antes de publicar.':error.message.includes('incomplete_portfolio')?'Informe seu nome, um endereço válido e ao menos um projeto visível.':'Não foi possível publicar. A versão anterior foi preservada.';return {ok:false,message}}revalidatePath('/painel');return {ok:true,message:'Portfólio publicado.',version:Number(data)}}
+export async function unpublishDocument():Promise<ActionResult>{const {client}=await requireUser();const {error}=await client.rpc('unpublish_portfolio');if(error)return {ok:false,message:'Não foi possível retirar do ar. Tente novamente.'};revalidatePath('/painel');return {ok:true,message:'Portfólio retirado do ar. Seus dados estão preservados.'}}

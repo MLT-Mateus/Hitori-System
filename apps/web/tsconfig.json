@@ -21,7 +21,8 @@
         "name": "next"
       }
     ],
-    "allowJs": true
+    "allowJs": true,
+    "allowImportingTsExtensions": true
   },
   "include": [
     "next-env.d.ts",
@@ -34,3 +35,4 @@
     "node_modules"
   ]
 }
+
