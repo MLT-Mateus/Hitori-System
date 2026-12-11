@@ -52,3 +52,9 @@ Mantenha como entrada o índice `docs/instalacao/README.md`. Para **cada depend�
 ## Aceite
 
 Em um Ubuntu limpo suportado, uma pessoa deve conseguir seguir os guias, iniciar o sistema e entrar pelo domínio com HTTPS. Comprove o percurso cadastro → confirmação → editor → projeto com carrossel e vídeo → prévia → publicação por rota e por subdomínio. Verifique que rascunhos e arquivos privados só abrem para o proprietário. Troque uma capa no rascunho, publique e depois retire do ar. Confira que recriar o contêiner web preserva contas, conteúdo e arquivos. Teste restauração em ambiente separado e diferencie testes efetivamente executados dos que dependem de DNS, SMTP ou servidor real.
+
+
+## Decisões posteriores ao briefing inicial
+
+A grafia confirmada é Hitori e o host é portfolio.hitori.agency. Vídeo e áudio são externos, incorporados por links suportados. Não implementar upload de vídeo ou áudio. A implementação atual e seus limites estão em docs/produto.md; esse documento substitui descrições desatualizadas de recursos nesta especificação inicial.
+

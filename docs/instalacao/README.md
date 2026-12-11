@@ -22,3 +22,9 @@ Siga os guias em ordem. O endereço de exemplo é `portfolio.hitori.agency` e a 
 | HTTPS | Caddy 2.11.9, estado dos certificados em volume | Compose no guia 06 |
 
 Node, PostgreSQL e Caddy rodam em contêineres. O preparo inicial de chaves utiliza o gerador oficial da revisão do Supabase, que pode baixar uma imagem auxiliar de Node. Uma atualização de versão exige nova validação. [Docker no Ubuntu](https://docs.docker.com/engine/install/ubuntu/) · [Merge no Compose](https://docs.docker.com/reference/compose-file/merge/) · [Supabase auto-hospedado](https://supabase.com/docs/guides/self-hosting/docker)
+
+
+## Produto e configuração complementar
+
+Consulte [o guia do produto](../produto.md) para chave de servidor, catálogo interno, mídias externas, políticas de arquivos, subdomínios e validação da versão completa.
+

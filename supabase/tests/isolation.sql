@@ -16,6 +16,9 @@ SELECT public.save_portfolio('{"schemaVersion":1,"profile":{"name":"Outra conta"
 DO $$BEGIN BEGIN PERFORM public.publish_portfolio(1);RAISE EXCEPTION 'duplicate slug accepted';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'slug_unavailable' THEN RAISE;END IF;END;END $$;
 RESET ROLE;
 INSERT INTO public.media_assets(id,owner_id,path,mime,bytes,width,height,ready) VALUES('33333333-3333-4333-8333-333333333333','11111111-1111-4111-8111-111111111111','11111111-1111-4111-8111-111111111111/33333333-3333-4333-8333-333333333333','image/png',100,10,10,true);
+SET ROLE service_role;
+DO $$BEGIN IF NOT EXISTS(SELECT owner_id FROM public.publications WHERE active) THEN RAISE EXCEPTION 'media server cannot resolve publication';END IF;END $$;
+RESET ROLE;
 SET ROLE authenticated;
 DO $$BEGIN
  IF EXISTS(SELECT FROM public.media_assets) THEN RAISE EXCEPTION 'cross account media leak';END IF;

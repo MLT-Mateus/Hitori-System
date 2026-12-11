@@ -5,7 +5,8 @@ ALTER TABLE public.portfolios ADD COLUMN document jsonb,
 ALTER TABLE public.publications ADD COLUMN document jsonb,
   ADD COLUMN version bigint NOT NULL DEFAULT 1,
   ADD COLUMN published_at timestamptz NOT NULL DEFAULT now(),
-  ADD COLUMN active boolean NOT NULL DEFAULT true;
+  ADD COLUMN active boolean NOT NULL DEFAULT true,
+  ADD COLUMN source_revision bigint NOT NULL DEFAULT 0;
 CREATE TABLE public.media_assets (
  id uuid PRIMARY KEY, owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
  path text UNIQUE NOT NULL, mime text NOT NULL CHECK(mime IN ('image/png','image/jpeg','image/webp')),
@@ -54,6 +55,7 @@ GRANT SELECT(slug,name,bio,document,version,published_at,active) ON public.publi
 DROP POLICY read_publication ON public.publications;
 CREATE POLICY read_publication ON public.publications FOR SELECT TO anon USING(active);
 GRANT ALL ON public.media_assets,public.publication_history,public.publication_assets,public.publication_events,public.domain_bindings,public.reserved_names TO service_role;
+GRANT ALL ON public.portfolios,public.publications TO service_role;
 GRANT USAGE,SELECT ON SEQUENCE public.publication_events_id_seq TO service_role;
 -- All storage writes and reads pass through validated server endpoints. No signed public URLs.
 DROP POLICY own_portfolio_files ON storage.objects;
@@ -113,9 +115,9 @@ BEGIN
  SELECT coalesce(max(version),0)+1 INTO v FROM public.publication_history WHERE owner_id=uid;
  INSERT INTO public.publication_history(owner_id,version,document) VALUES(uid,v,d.document);
  INSERT INTO public.publication_assets(owner_id,version,asset_id) SELECT uid,v,id FROM public.document_asset_ids(d.document) a(id);
- INSERT INTO public.publications(owner_id,slug,name,bio,document,version,active,published_at)
- VALUES(uid,d.draft_slug,d.name,d.bio,d.document,v,true,now()) ON CONFLICT(owner_id) DO UPDATE
- SET slug=excluded.slug,name=excluded.name,bio=excluded.bio,document=excluded.document,version=v,active=true,published_at=now();
+ INSERT INTO public.publications(owner_id,slug,name,bio,document,version,active,published_at,source_revision)
+ VALUES(uid,d.draft_slug,d.name,d.bio,d.document,v,true,now(),d.revision) ON CONFLICT(owner_id) DO UPDATE
+ SET slug=excluded.slug,name=excluded.name,bio=excluded.bio,document=excluded.document,version=v,active=true,published_at=now(),source_revision=d.revision;
  IF old_slug IS DISTINCT FROM d.draft_slug THEN UPDATE public.domain_bindings SET status='not_configured' WHERE owner_id=uid; END IF;
  INSERT INTO public.publication_events(owner_id,event,version) VALUES(uid,'publish',v);
  RETURN v;
