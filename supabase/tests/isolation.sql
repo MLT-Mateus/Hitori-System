@@ -1,0 +1,30 @@
+BEGIN;
+INSERT INTO auth.users VALUES('11111111-1111-4111-8111-111111111111'),('22222222-2222-4222-8222-222222222222');
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',false);
+SELECT public.save_portfolio('{"schemaVersion":1,"profile":{"name":"Ana","bio":"Privado"},"appearance":{},"sections":[{"type":"projects","visible":true,"items":[{"title":"Projeto"}]}]}'::jsonb,'ana-silva',0);
+SELECT public.publish_portfolio(1);
+DO $$BEGIN
+ BEGIN PERFORM public.save_portfolio('{"schemaVersion":1,"profile":{"name":"Ana","bio":"stale"},"appearance":{},"sections":[]}'::jsonb,'ana-silva',0);RAISE EXCEPTION 'stale revision accepted';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'revision_conflict' THEN RAISE;END IF;END;
+ BEGIN UPDATE public.publications SET name='Tampered';RAISE EXCEPTION 'direct write accepted';EXCEPTION WHEN insufficient_privilege THEN NULL;END;
+END $$;
+SELECT public.save_portfolio('{"schemaVersion":1,"profile":{"name":"Ana novo","bio":"Rascunho"},"appearance":{},"sections":[{"type":"projects","visible":true,"items":[{"title":"Projeto novo"}]}]}'::jsonb,'ana-silva',1);
+DO $$BEGIN IF (SELECT name FROM public.publications)<>'Ana' THEN RAISE EXCEPTION 'draft leaked to publication';END IF;END $$;
+SELECT set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222',false);
+DO $$BEGIN IF EXISTS(SELECT FROM public.portfolios) THEN RAISE EXCEPTION 'cross account draft leak';END IF;IF EXISTS(SELECT FROM public.publication_history) THEN RAISE EXCEPTION 'cross account history leak';END IF;END $$;
+SELECT public.save_portfolio('{"schemaVersion":1,"profile":{"name":"Outra conta","bio":""},"appearance":{},"sections":[{"type":"projects","visible":true,"items":[{"title":"Projeto"}]}]}'::jsonb,'ana-silva',0);
+DO $$BEGIN BEGIN PERFORM public.publish_portfolio(1);RAISE EXCEPTION 'duplicate slug accepted';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'slug_unavailable' THEN RAISE;END IF;END;END $$;
+RESET ROLE;
+INSERT INTO public.media_assets(id,owner_id,path,mime,bytes,width,height,ready) VALUES('33333333-3333-4333-8333-333333333333','11111111-1111-4111-8111-111111111111','11111111-1111-4111-8111-111111111111/33333333-3333-4333-8333-333333333333','image/png',100,10,10,true);
+SET ROLE authenticated;
+DO $$BEGIN
+ IF EXISTS(SELECT FROM public.media_assets) THEN RAISE EXCEPTION 'cross account media leak';END IF;
+ BEGIN PERFORM public.save_portfolio('{"schemaVersion":1,"profile":{"name":"B","bio":"","photo":{"asset":"33333333-3333-4333-8333-333333333333"}},"appearance":{},"sections":[]}'::jsonb,'other-name',1);RAISE EXCEPTION 'cross account asset accepted';EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'invalid_asset' THEN RAISE;END IF;END;
+END $$;
+SELECT set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',false);
+SELECT public.unpublish_portfolio();
+SET ROLE anon;
+DO $$BEGIN IF EXISTS(SELECT slug FROM public.publications) THEN RAISE EXCEPTION 'unpublished portfolio leaked';END IF;END $$;
+RESET ROLE;
+DO $$BEGIN IF (SELECT count(*) FROM public.publication_history)<>1 THEN RAISE EXCEPTION 'history lost';END IF;IF (SELECT name FROM public.portfolios WHERE owner_id='11111111-1111-4111-8111-111111111111')<>'Ana novo' THEN RAISE EXCEPTION 'draft lost';END IF;END $$;
+ROLLBACK;
